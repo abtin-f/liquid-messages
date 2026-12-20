@@ -42,10 +42,10 @@ android {
 
     buildTypes {
         release {
-            // Minification is OFF by default so the signed release is guaranteed to
-            // run without device testing; flip both to true once R8 is verified.
-            isMinifyEnabled = false
-            isShrinkResources = false
+            // R8 shrinks and optimizes the app and Compose (unshrunk, the
+            // release dex was ~44 MB and every frame ran unoptimized library code).
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

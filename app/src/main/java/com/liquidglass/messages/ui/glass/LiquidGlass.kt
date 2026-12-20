@@ -79,8 +79,8 @@ data class GlassStyle(
     val refractionHeight: Dp = 16.dp,
     /** Maximum displacement at the rim. */
     val refractionAmount: Dp = 28.dp,
-    /** Chromatic dispersion at the rim. */
-    val dispersion: Boolean = true,
+    /** Chromatic dispersion at the rim (three lens samples per pixel: off by default for speed). */
+    val dispersion: Boolean = false,
     /** Colour boost behind the glass (1.8 = CSS saturate(180%)). */
     val saturation: Float = 1.8f,
     /** Extra tint laid over the glass (theme default when null). */
@@ -171,15 +171,27 @@ fun Modifier.liquidGlass(
  * contrast on any wallpaper. No lens (the bubble silhouette is not a rounded
  * rectangle) and no shadow (bubbles sit on the canvas, they don't float).
  */
+/**
+ * True when received bubbles sit on art (a wallpaper) without a bubble
+ * backdrop: they are drawn as a translucent veil instead of a solid fill.
+ */
+val LocalBubbleTranslucent = staticCompositionLocalOf { false }
+
 fun Modifier.frostedBubble(
     shape: Shape,
     veil: Color,
 ): Modifier = composed {
     val backdrop = LocalBubbleBackdrop.current
+    val dark = LiquidTheme.colors.isDark
     if (backdrop == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+        // Over a smooth gradient wallpaper a blur changes nothing visible, so
+        // skip the per-bubble backdrop pass: translucent veil + hairline rim.
+        if (LocalBubbleTranslucent.current) {
+            val rim = if (dark) Color(0x26FFFFFF) else Color(0x99FFFFFF)
+            return@composed this.background(veil, shape).border(0.5.dp, rim, shape)
+        }
         return@composed this.background(veil.copy(alpha = 1f), shape)
     }
-    val dark = LiquidTheme.colors.isDark
     this.drawBackdrop(
         backdrop = backdrop,
         shape = { shape },

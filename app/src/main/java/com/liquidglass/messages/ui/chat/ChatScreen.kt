@@ -379,7 +379,7 @@ fun ChatContent(
             Box(
                 Modifier
                     .fillMaxSize()
-                    .then(if (hasArtBackground) Modifier.backdropSource(bubbleBackdrop) else Modifier)
+                    .then(if (photoBackground != null) Modifier.backdropSource(bubbleBackdrop) else Modifier)
                     .background(colors.chatBackground)
                     .then(if (wallpaperBrush != null) Modifier.background(wallpaperBrush) else Modifier),
             ) {
@@ -395,7 +395,12 @@ fun ChatContent(
             // iOS caps bubbles at ~3/4 of the width, and never wider than ~420dp.
             val bubbleMaxFraction = minOf(0.78f, 420.dp / maxWidth)
 
-            CompositionLocalProvider(LocalBubbleBackdrop provides if (hasArtBackground) bubbleBackdrop else null) {
+            // Only a photo needs real per-bubble blur; on gradient wallpapers the
+            // bubbles are a translucent veil (same look, no extra GPU pass each frame).
+            CompositionLocalProvider(
+                LocalBubbleBackdrop provides if (photoBackground != null) bubbleBackdrop else null,
+                com.liquidglass.messages.ui.glass.LocalBubbleTranslucent provides hasArtBackground,
+            ) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 state = listState,

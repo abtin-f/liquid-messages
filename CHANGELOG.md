@@ -20,6 +20,12 @@
   - Bubbles from the same sender sit 3 dp apart; different senders sit 11 dp apart.
 - **Composer:** a 40 dp glass `+` and an "iMessage" capsule.
 - **Dark wallpapers in light mode:** Aurora and Midnight now draw the chat with the dark palette, so times and bubbles stay readable.
+- **Smoother app:**
+  - Release builds are now shrunk and optimized with R8: the APK went from ~22 MB to ~3 MB, and Compose runs optimized code.
+  - Received bubbles on gradient wallpapers no longer run their own blur pass every frame (only photo backgrounds need it).
+  - The glass lens skips chromatic dispersion (one shader sample instead of three).
+  - Link and number detection is cached, so scrolling no longer re-runs the regexes.
+- **Numbers in messages** (phone numbers, verification codes, order numbers; Persian digits too) are underlined. Tap one to copy it, and a "Copied" HUD confirms.
 - **Build:** Gradle 8.13, AGP 8.13, Kotlin 2.2, Compose 1.10 (BOM 2025.12), compileSdk 36.
 
 ## 1.8.2

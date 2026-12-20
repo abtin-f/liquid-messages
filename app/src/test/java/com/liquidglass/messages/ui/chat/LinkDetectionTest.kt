@@ -31,7 +31,7 @@ class LinkDetectionTest {
     fun findsEmailAndPhone() {
         val found = urls("mail me at abtin@example.com or call 09121234567")
         assertTrue(found.any { it == "mailto:abtin@example.com" })
-        assertTrue(found.any { it.startsWith("tel:") && it.filter(Char::isDigit).endsWith("9121234567") })
+        assertTrue(found.any { it == "copy:09121234567" })
     }
 
     @Test
@@ -43,7 +43,24 @@ class LinkDetectionTest {
     @Test
     fun plainTextHasNoLinks() {
         assertTrue(detectLinks("see you at 5, ok?").isEmpty())
-        assertTrue(detectLinks("Your code is 48291375").isEmpty())
+        assertTrue(detectLinks("meet at 9:30 in room 12").isEmpty())
+        assertTrue(detectLinks("abc1234 x9876y").isEmpty())
         assertTrue(detectLinks("").isEmpty())
+    }
+
+    @Test
+    fun numbersCopyWithoutSpacesOrDashes() {
+        val text = "Your code is 4829 and call 0912 123-4567 or +98 912 000 1111."
+        val found = detectLinks(text)
+        assertEquals(listOf("copy:4829", "copy:09121234567", "copy:+989120001111"), found.map { it.url })
+        assertEquals("0912 123-4567", text.substring(found[1].start, found[1].end))
+    }
+
+    @Test
+    fun persianDigitsAreNumbersToo() {
+        val text = "کد تایید شما ۵۸۲۹۱ است"
+        val link = detectLinks(text).single()
+        assertEquals("copy:۵۸۲۹۱", link.url)
+        assertEquals("۵۸۲۹۱", text.substring(link.start, link.end))
     }
 }
