@@ -26,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import com.liquidglass.messages.ui.glass.frostedBubble
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
@@ -52,9 +53,12 @@ import com.liquidglass.messages.ui.theme.fontFamilyFor
 import com.liquidglass.messages.util.TextDirection
 import java.text.BreakIterator
 
-/** Gap between bubbles of the same run vs. between runs (iOS Messages spacing). */
-private val GroupedGap = 2.dp
-private val GroupGap = 8.dp
+/** Gap between bubbles of the same run vs. between runs (iOS 26 Messages spacing). */
+private val GroupedGap = 3.dp
+private val GroupGap = 11.dp
+
+/** Faint top sheen on sent bubbles: depth without losing the solid colour. */
+private val SentSheen = Brush.verticalGradient(0f to Color.White.copy(alpha = 0.10f), 0.45f to Color.Transparent)
 
 /** Screen-edge inset of bubbles (the tail sits inside this). */
 internal val BubbleEdgeInset = 12.dp
@@ -302,9 +306,14 @@ private fun BubbleBody(
     val colors = LiquidTheme.colors
     val shape = remember(outgoing, hasTail) { BubbleShape(outgoing, hasTail) }
     val fill = if (outgoing) {
-        Modifier.background(Brush.verticalGradient(colors.sentBubbleGradient), shape)
+        // Solid iMessage blue (or the chosen colour) so it never gets lost on a
+        // busy background, with a faint top sheen for depth.
+        Modifier
+            .background(Brush.verticalGradient(colors.sentBubbleGradient), shape)
+            .background(SentSheen, shape)
     } else {
-        Modifier.background(colors.receivedBubble, shape)
+        // Adaptive frosted glass over the wallpaper; solid over a plain colour.
+        Modifier.frostedBubble(shape, veil = colors.receivedBubble.copy(alpha = if (colors.isDark) 0.66f else 0.70f))
     }
     Box(
         modifier = Modifier

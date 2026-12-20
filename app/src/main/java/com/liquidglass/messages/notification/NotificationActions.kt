@@ -117,12 +117,15 @@ object NotificationActions {
     fun openThreadPendingIntent(
         context: Context,
         address: String,
-        notificationId: Int
+        notificationId: Int,
+        threadId: Long = -1L,
     ): PendingIntent {
         val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$address")).apply {
             setPackage(context.packageName)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             putExtra(EXTRA_ADDRESS, address)
+            // The chat opens on its thread directly (no lookup by address first).
+            if (threadId > 0L) putExtra(EXTRA_THREAD_ID, threadId)
         }
         return PendingIntent.getActivity(
             context,

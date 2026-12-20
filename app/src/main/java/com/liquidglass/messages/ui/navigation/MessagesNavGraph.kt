@@ -43,6 +43,8 @@ fun MessagesNavGraph(
     navController: NavHostController = rememberNavController(),
     startWithRecipient: String? = null,
     startWithBody: String? = null,
+    /** Thread of the deep link when known (notification taps), else -1. */
+    startWithThreadId: Long = NO_THREAD_ID,
     /** Changes with every new deep link (e.g. a notification tap) so it re-navigates. */
     deepLinkNonce: Int = 0,
 ) {
@@ -53,10 +55,13 @@ fun MessagesNavGraph(
         LaunchedEffect(startWithRecipient, startWithBody, deepLinkNonce) {
             // Already looking at this person's chat: nothing to do.
             val top = navController.currentBackStackEntry
-            val onSameChat = top?.destination?.route == Routes.chatPattern &&
-                Routes.decodeAddress(top.arguments?.getString(Routes.argAddress)) == startWithRecipient
+            val topThread = top?.arguments?.getLong(Routes.argThreadId, NO_THREAD_ID) ?: NO_THREAD_ID
+            val onSameChat = top?.destination?.route == Routes.chatPattern && (
+                (startWithThreadId > 0L && topThread == startWithThreadId) ||
+                    sameAddress(Routes.decodeAddress(top.arguments?.getString(Routes.argAddress)), startWithRecipient)
+                )
             if (!onSameChat) {
-                navController.navigate(Routes.chat(NO_THREAD_ID, startWithRecipient)) {
+                navController.navigate(Routes.chat(startWithThreadId.takeIf { it > 0L } ?: NO_THREAD_ID, startWithRecipient)) {
                     // Drop whatever chat / info screen is open so the new person's chat
                     // is really shown (single-top alone kept the previous conversation).
                     // The conversation list stays beneath so Back returns to it.
@@ -162,4 +167,12 @@ fun MessagesNavGraph(
             SettingsScreen(onBack = { navController.popBackStack() })
         }
     }
+}
+
+/** "+98 912 …" and "0912…" are the same person: compare the last 10 digits. */
+private fun sameAddress(a: String, b: String): Boolean {
+    if (a == b) return true
+    val da = a.filter(Char::isDigit)
+    val db = b.filter(Char::isDigit)
+    return da.length >= 7 && db.length >= 7 && da.takeLast(10) == db.takeLast(10)
 }

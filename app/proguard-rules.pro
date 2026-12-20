@@ -1,8 +1,5 @@
 # Default Android ProGuard rules apply via proguard-android-optimize.txt.
 
-# Keep Compose runtime metadata.
--keepclassmembers class androidx.compose.** { *; }
-
 # Telephony / SMS framework classes referenced by reflection in some OEM ROMs.
 -keep class android.provider.Telephony** { *; }
 

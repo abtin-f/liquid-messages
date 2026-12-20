@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.9.0
+
+- **Fix – notification taps:** a chat opened from a notification now shows the new message right away. The notification carries the conversation id, the chat paints the cached and newest messages first and then loads the rest, and it re-reads the conversation when it opens or comes back to the foreground. A failed read no longer blanks the chat, so you no longer have to leave and re-enter it.
+- **Faster chat opening:** marking as read and loading participants run in parallel with loading messages (they used to run one after another first). Participants are read for that conversation only, and a duplicate full read at start is gone.
+- **Faster inbox:**
+  - MMS summaries read only recent rows (unread counts come from their own query).
+  - The conversation cache warms up in the background when the app starts.
+  - A provider error no longer saves an empty inbox.
+- **New Liquid Glass (iOS 26):** the glass is now built on [Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass):
+  - real backdrop blur with saturation (180%);
+  - lens refraction at the edges (Android 13+);
+  - a 1 px specular rim, brighter at the top left;
+  - a soft, wide shadow.
+- **Chat header:** three floating glass islands. On the left, back plus the unread count from your other chats; in the middle, the avatar and a name pill that opens Info; on the right, FaceTime. A softer fade sits behind them.
+- **Bubbles:**
+  - Sent bubbles are solid iMessage blue (#007AFF / #0A84FF) with a subtle sheen.
+  - Received bubbles are adaptive frosted glass over wallpapers and photo backgrounds.
+  - Bubbles from the same sender sit 3 dp apart; different senders sit 11 dp apart.
+- **Composer:** a 40 dp glass `+` and an "iMessage" capsule.
+- **Dark wallpapers in light mode:** Aurora and Midnight now draw the chat with the dark palette, so times and bubbles stay readable.
+- **Smoother app:**
+  - Release builds are now shrunk and optimized with R8: the APK went from ~22 MB to ~3 MB, and Compose runs optimized code.
+  - Received bubbles on gradient wallpapers no longer run their own blur pass every frame (only photo backgrounds need it).
+  - The glass lens skips chromatic dispersion (one shader sample instead of three).
+  - Link and number detection is cached, so scrolling no longer re-runs the regexes.
+- **Numbers in messages** (phone numbers, verification codes, order numbers; Persian digits too) are underlined. Tap one to copy it, and a "Copied" HUD confirms.
+- **Build:** Gradle 8.13, AGP 8.13, Kotlin 2.2, Compose 1.10 (BOM 2025.12), compileSdk 36.
+
 ## 1.8.2
 
 - **Message times:** the exact time shows under messages, once per minute per sender run (3:40, 3:42, 4:05 …). Turn it off in Settings › Show Message Times.

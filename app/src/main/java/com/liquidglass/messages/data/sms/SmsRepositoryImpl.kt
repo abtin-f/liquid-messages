@@ -22,6 +22,7 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -64,7 +65,11 @@ class SmsRepositoryImpl(
         // Re-read and emit on every provider change; collisions are coalesced by
         // the single-capacity conflated channel so we never queue stale reads.
         suspend fun emitSnapshot() {
-            val fresh = getConversations()
+            // A provider hiccup must not blank the inbox (or overwrite the
+            // cache with an empty list): keep what is shown and retry once.
+            val fresh = readConversationsOrNull()
+                ?: run { kotlinx.coroutines.delay(RETRY_DELAY_MS); readConversationsOrNull() }
+                ?: return
             trySend(fresh)
             if (hasReadSms()) inboxCache.save(fresh)
         }
@@ -86,7 +91,9 @@ class SmsRepositoryImpl(
         resolver.registerContentObserver(Telephony.Sms.CONTENT_URI, true, observer)
         resolver.registerContentObserver(CONVERSATIONS_URI, true, observer)
         // Deleting / recovering changes what's visible without touching the provider.
-        trash?.let { t -> launch { t.state.collect { changes.trySend(Unit) } } }
+        // (drop(1): the StateFlow's current value is not a change, and used to
+        // trigger a second full read right after the first.)
+        trash?.let { t -> launch { t.state.drop(1).collect { changes.trySend(Unit) } } }
 
         launch {
             emitSnapshot()
@@ -101,6 +108,16 @@ class SmsRepositoryImpl(
     }
         .conflate()
         .flowOn(ioDispatcher)
+
+    /** The inbox, or null when the provider failed (as opposed to being empty). */
+    private suspend fun readConversationsOrNull(): List<Conversation>? = withContext(ioDispatcher) {
+        if (!hasReadSms()) return@withContext emptyList()
+        try {
+            visibleOnly(readConversations())
+        } catch (_: Exception) {
+            null
+        }
+    }
 
     override suspend fun getConversations(): List<Conversation> =
         withContext(ioDispatcher) {
@@ -180,7 +197,8 @@ class SmsRepositoryImpl(
             }
         }
 
-        val mmsSummaries = mmsStore.threadSummaries()
+        // Only recent MMS: the threads table already has every count and date.
+        val mmsSummaries = mmsStore.threadSummaries(recentRows = RECENT_MMS_ROWS)
         val result = ArrayList<Conversation>(rows.size)
         for (row in rows) {
             val recipients = row.recipientIds.mapNotNull { canonical[it]?.takeIf(String::isNotBlank) }
@@ -345,9 +363,49 @@ class SmsRepositoryImpl(
 
     // --- messages ----------------------------------------------------------
 
+    /** Recently opened threads, newest use last; a chat re-opens with no wait. */
+    private val messageCache = object : LinkedHashMap<Long, List<Message>>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: Map.Entry<Long, List<Message>>): Boolean = size > MESSAGE_CACHE_THREADS
+    }
+
+    /** Thread ids whose open chats should re-read now (see [refreshMessages]). */
+    private val refreshRequests = kotlinx.coroutines.flow.MutableSharedFlow<Long>(
+        extraBufferCapacity = 8,
+        onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST,
+    )
+
+    override fun cachedMessages(threadId: Long): List<Message>? =
+        synchronized(messageCache) { messageCache[threadId] }
+
+    override fun refreshMessages(threadId: Long) {
+        refreshRequests.tryEmit(threadId)
+    }
+
     override fun observeMessages(threadId: Long): Flow<List<Message>> = callbackFlow {
-        suspend fun emitSnapshot() {
-            trySend(getMessages(threadId))
+        var last: List<Message>? = cachedMessages(threadId)
+        // A chat opened before shows its last known messages on the first frame.
+        last?.let { trySend(it) }
+
+        /** Reads and emits; false when the provider failed (nothing is emitted then). */
+        suspend fun emitSnapshot(limit: Int? = null): Boolean {
+            val fresh = readThreadOrNull(threadId, limit) ?: return false
+            if (limit == null || fresh.size < limit) {
+                synchronized(messageCache) { messageCache[threadId] = fresh }
+            }
+            if (fresh != last) {
+                last = fresh
+                trySend(fresh)
+            }
+            return true
+        }
+
+        suspend fun emitFull() {
+            // A failed read used to emit an EMPTY list, which blanked the chat
+            // until the next change ("leave and re-open to see the message").
+            if (!emitSnapshot()) {
+                kotlinx.coroutines.delay(RETRY_DELAY_MS)
+                emitSnapshot()
+            }
         }
 
         val changes = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
@@ -359,15 +417,29 @@ class SmsRepositoryImpl(
         resolver.registerContentObserver(Telephony.Sms.CONTENT_URI, true, observer)
         resolver.registerContentObserver(Telephony.MmsSms.CONTENT_URI, true, observer)
         resolver.registerContentObserver(Telephony.Mms.CONTENT_URI, true, observer)
-        trash?.let { t -> launch { t.state.collect { changes.trySend(Unit) } } }
+        trash?.let { t -> launch { t.state.drop(1).collect { changes.trySend(Unit) } } }
+        launch { refreshRequests.collect { if (it == threadId) changes.trySend(Unit) } }
 
         launch {
-            emitSnapshot()
+            if (last == null) {
+                // First open: paint the newest messages at once, then the history.
+                val partial = readThreadOrNull(threadId, FIRST_PAINT_MESSAGES)
+                if (partial != null) {
+                    last = partial
+                    trySend(partial)
+                    if (partial.size < FIRST_PAINT_MESSAGES) {
+                        synchronized(messageCache) { messageCache[threadId] = partial }
+                    }
+                }
+                if (partial == null || partial.size >= FIRST_PAINT_MESSAGES) emitFull()
+            } else {
+                emitFull()
+            }
             for (unit in changes) {
                 // Shorter than the inbox: sent/delivered ticks should feel instant.
                 kotlinx.coroutines.delay(CHANGE_DEBOUNCE_MS / 2)
                 changes.tryReceive()
-                emitSnapshot()
+                emitFull()
             }
         }
 
@@ -378,21 +450,30 @@ class SmsRepositoryImpl(
 
     override suspend fun getMessages(threadId: Long): List<Message> =
         withContext(ioDispatcher) {
+            readThreadOrNull(threadId, null)
+                ?.also { fresh -> synchronized(messageCache) { messageCache[threadId] = fresh } }
+                ?: emptyList()
+        }
+
+    /**
+     * SMS + MMS of a thread merged into one timeline, oldest first; with [limit]
+     * only the newest [limit]. Null when the provider failed.
+     */
+    private suspend fun readThreadOrNull(threadId: Long, limit: Int?): List<Message>? =
+        withContext(ioDispatcher) {
             if (!hasReadSms()) return@withContext emptyList()
             try {
-                // SMS and MMS live in separate tables; merge them into one timeline.
                 val t = trash?.state?.value
-                (readMessages(threadId) + mmsStore.readThread(threadId))
+                val merged = (readMessages(threadId, limit) + mmsStore.readThread(threadId, limit, throwOnError = true))
                     .filter { t == null || !t.hides(threadId, it.id, it.timestamp) }
                     .sortedBy { it.timestamp }
-            } catch (_: SecurityException) {
-                emptyList()
+                if (limit != null && merged.size > limit) merged.takeLast(limit) else merged
             } catch (_: Exception) {
-                emptyList()
+                null
             }
         }
 
-    private fun readMessages(threadId: Long): List<Message> {
+    private fun readMessages(threadId: Long, limit: Int? = null): List<Message> {
         val projection = arrayOf(
             SmsColumns.ID,
             SmsColumns.THREAD_ID,
@@ -412,7 +493,7 @@ class SmsRepositoryImpl(
             projection,
             "${SmsColumns.THREAD_ID} = ?",
             arrayOf(threadId.toString()),
-            "${SmsColumns.DATE} ASC"
+            if (limit != null) "${SmsColumns.DATE} DESC LIMIT $limit" else "${SmsColumns.DATE} ASC"
         )?.use { cursor ->
             while (cursor.moveToNext()) {
                 val id = cursor.getLongOrZero(SmsColumns.ID)
@@ -443,6 +524,7 @@ class SmsRepositoryImpl(
             }
         }
 
+        if (limit != null) messages.reverse()
         return messages
     }
 
@@ -622,7 +704,25 @@ class SmsRepositoryImpl(
     }
 
     override suspend fun getRecipients(threadId: Long): List<String> = withContext(ioDispatcher) {
-        readThreadRecipients()[threadId].orEmpty()
+        // One thread's row and only its canonical addresses — the chat used to
+        // read every thread and every address on the phone before showing up.
+        runCatching {
+            val ids = resolver.query(
+                Uri.parse("content://mms-sms/conversations?simple=true"),
+                arrayOf(SmsColumns.THREADS_RECIPIENT_IDS),
+                "${SmsColumns.THREADS_ID} = ?", arrayOf(threadId.toString()), null,
+            )?.use { c ->
+                if (c.moveToFirst()) c.getString(0)?.split(' ')?.mapNotNull { it.trim().toLongOrNull() }.orEmpty() else emptyList()
+            }.orEmpty()
+            if (ids.isEmpty()) return@runCatching null
+            val byId = HashMap<Long, String>()
+            resolver.query(
+                Uri.parse("content://mms-sms/canonical-addresses"),
+                arrayOf("_id", "address"),
+                "_id IN (${ids.joinToString(",")})", null, null,
+            )?.use { c -> while (c.moveToNext()) byId[c.getLong(0)] = c.getString(1).orEmpty() }
+            ids.mapNotNull { byId[it]?.takeIf(String::isNotBlank) }.takeIf { it.size == ids.size }
+        }.getOrNull() ?: readThreadRecipients()[threadId].orEmpty()
     }
 
     /**
@@ -893,6 +993,18 @@ class SmsRepositoryImpl(
         /** content://mms-sms/conversations — deletes/queries across MMS+SMS. */
         /** Coalesces bursts of provider notifications into one re-read. */
         const val CHANGE_DEBOUNCE_MS = 120L
+
+        /** Pause before re-trying a provider read that threw. */
+        const val RETRY_DELAY_MS = 250L
+
+        /** Newest messages shown first when a long thread opens. */
+        const val FIRST_PAINT_MESSAGES = 120
+
+        /** Threads whose messages stay in memory for an instant re-open. */
+        const val MESSAGE_CACHE_THREADS = 8
+
+        /** MMS rows scanned for inbox snippets (the threads table has the rest). */
+        const val RECENT_MMS_ROWS = 400
 
         val CONVERSATIONS_URI: Uri =
             Uri.parse("content://mms-sms/conversations")

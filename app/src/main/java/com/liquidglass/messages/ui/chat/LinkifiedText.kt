@@ -23,35 +23,46 @@ import androidx.compose.ui.text.style.TextDecoration
 internal data class DetectedLink(val start: Int, val end: Int, val url: String)
 
 /**
- * Finds web links, e-mail addresses and phone numbers with the platform's
- * [Linkify] (the detector system apps use; phone matching is region-aware, so
- * Iranian numbers like 0912… are found too).
+ * Finds web links and e-mail addresses with the platform's [Linkify], plus
+ * numbers (phone numbers, codes) of 4 or more digits, which copy on tap.
  */
 internal fun detectLinks(text: String): List<DetectedLink> {
     if (text.isBlank()) return emptyList()
-    val spannable = SpannableString(text)
-    runCatching { Linkify.addLinks(spannable, Linkify.WEB_URLS or Linkify.EMAIL_ADDRESSES) }
-    val links = spannable.getSpans(0, spannable.length, URLSpan::class.java)
-        .map { DetectedLink(spannable.getSpanStart(it), spannable.getSpanEnd(it), it.url) }
-        .toMutableList()
+    LinkCache.get(text)?.let { return it }
+    return findLinks(text).also { LinkCache.put(text, it) }
+}
 
-    // Phone numbers: Linkify's matcher uses the *locale's* region, so on an
-    // English-language phone it misses local formats like 0912 123 4567. This
-    // region-free rule accepts 8–15 digits with optional +, spaces and dashes.
-    PhoneRegex.findAll(text).forEach { m ->
+/** Bubbles scroll in and out of the list; don't re-run the regexes each time. */
+private val LinkCache = android.util.LruCache<String, List<DetectedLink>>(512)
+
+private fun findLinks(text: String): List<DetectedLink> {
+    val links = mutableListOf<DetectedLink>()
+    // A web link or e-mail needs a dot or an @; skip Linkify for plain chat text.
+    if (text.indexOf('.') >= 0 || text.indexOf('@') >= 0) {
+        val spannable = SpannableString(text)
+        runCatching { Linkify.addLinks(spannable, Linkify.WEB_URLS or Linkify.EMAIL_ADDRESSES) }
+        spannable.getSpans(0, spannable.length, URLSpan::class.java)
+            .mapTo(links) { DetectedLink(spannable.getSpanStart(it), spannable.getSpanEnd(it), it.url) }
+    }
+
+    // Numbers (phone numbers, verification codes, order and card numbers…):
+    // any run of 4+ digits, ASCII or Persian/Arabic, with optional +, spaces
+    // and dashes inside. They are underlined and copied on tap.
+    NumberRegex.findAll(text).forEach { m ->
         val digits = m.value.count(Char::isDigit)
         val overlaps = links.any { m.range.first < it.end && m.range.last >= it.start }
-        // 10+ digits, or a local/international prefix (0…, +…); plain 8–9 digit
-        // runs are usually verification codes, not numbers to call.
-        val looksLikePhone = digits in 10..15 || (digits >= 8 && (m.value.startsWith("0") || m.value.startsWith("+")))
-        if (looksLikePhone && digits <= 15 && !overlaps) {
-            links += DetectedLink(m.range.first, m.range.last + 1, "tel:" + m.value.filter { it.isDigit() || it == '+' })
+        if (digits >= MIN_NUMBER_DIGITS && !overlaps) {
+            links += DetectedLink(m.range.first, m.range.last + 1, COPY_SCHEME + m.value.filter { it.isDigit() || it == '+' })
         }
     }
     return links.sortedBy { it.start }
 }
 
-private val PhoneRegex = Regex("""(?<![\w@/=.+])\+?\d[\d\- ]{6,17}\d(?![\w@])""")
+/** Links with this prefix copy the rest of the url instead of opening it. */
+internal const val COPY_SCHEME = "copy:"
+private const val MIN_NUMBER_DIGITS = 4
+private const val D = "0-9\u06F0-\u06F9\u0660-\u0669"
+private val NumberRegex = Regex("""(?<![\w@/=.+$D])\+?[$D](?:[$D]|[\- ](?=[$D])){3,24}(?![\w@$D])""")
 
 /**
  * The message body with tappable, underlined links. In a grey (received)
@@ -71,14 +82,24 @@ internal fun rememberLinkifiedText(text: String, linkColor: Color): AnnotatedStr
         buildAnnotatedString {
             append(text)
             links.forEach { link ->
-                addLink(
-                    LinkAnnotation.Url(link.url, styles) { open(context, link.url) },
-                    link.start,
-                    link.end,
-                )
+                if (link.url.startsWith(COPY_SCHEME)) {
+                    val clickable = LinkAnnotation.Clickable(link.url, styles) {
+                        copyNumber(context, link.url.removePrefix(COPY_SCHEME))
+                    }
+                    addLink(clickable, link.start, link.end)
+                } else {
+                    addLink(LinkAnnotation.Url(link.url, styles) { open(context, link.url) }, link.start, link.end)
+                }
             }
         }
     }
+}
+
+/** Copies a tapped number and confirms with the "Copied" HUD. */
+private fun copyNumber(context: Context, number: String) {
+    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager ?: return
+    cm.setPrimaryClip(android.content.ClipData.newPlainText("Number", number))
+    IosDialogs.notice("Copied", com.liquidglass.messages.ui.components.IosIcons.Copy)
 }
 
 /** Opens a link with whichever app handles it; never crashes when none does. */

@@ -24,6 +24,16 @@ interface SmsRepository {
     /** Emits messages in [threadId] oldest-first, and re-emits on any change. */
     fun observeMessages(threadId: Long): Flow<List<Message>>
 
+    /** The thread as last read (memory), so a chat opens with its messages already there. */
+    fun cachedMessages(threadId: Long): List<Message>? = null
+
+    /**
+     * Asks every live [observeMessages] of [threadId] to re-read now. Used when
+     * a chat comes to the front (e.g. from a notification tap), so a provider
+     * change notification that was missed or delayed never leaves it stale.
+     */
+    fun refreshMessages(threadId: Long) {}
+
     /** One-shot read of all conversations. */
     suspend fun getConversations(): List<Conversation>
 

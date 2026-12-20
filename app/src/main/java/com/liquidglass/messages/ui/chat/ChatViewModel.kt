@@ -87,7 +87,12 @@ class ChatViewModel(
         private set
 
     private val _uiState = MutableStateFlow(
-        ChatUiState(contact = Contact(number = address))
+        ChatUiState(
+            // Opened before (or just now from a notification): its messages are
+            // on the first frame instead of after a provider round-trip.
+            messages = if (threadId > 0L) repository.cachedMessages(threadId).orEmpty() else emptyList(),
+            contact = Contact(number = address),
+        )
     )
     val uiState: StateFlow<ChatUiState> = _uiState.asStateFlow()
 
@@ -111,10 +116,20 @@ class ChatViewModel(
     private val _sendLaterAt = MutableStateFlow<Long?>(null)
     val sendLaterAt: StateFlow<Long?> = _sendLaterAt.asStateFlow()
 
+    /** Unread messages in every other conversation (the back button's badge). */
+    private val _unreadElsewhere = MutableStateFlow(0)
+    val unreadElsewhere: StateFlow<Int> = _unreadElsewhere.asStateFlow()
+
+    private fun refreshUnreadElsewhere() {
+        val inbox = repository.cachedConversations() ?: return
+        _unreadElsewhere.value = inbox.sumOf { if (it.threadId != threadId) it.unreadCount else 0 }
+    }
+
     /** In-flight reaction-sync jobs keyed by message id, for debouncing rapid taps. */
     private val reactionSendJobs = HashMap<Long, Job>()
 
     init {
+        refreshUnreadElsewhere()
         // Mirror the tapback/effect store into ui state so bubbles re-render the
         // instant a reaction or effect changes.
         viewModelScope.launch {
@@ -132,13 +147,20 @@ class ChatViewModel(
             val contact = repository.resolveContact(address)
             _uiState.update { it.copy(contact = contact) }
         }
-        // Resolve the thread id if needed, then stream messages and mark read.
+        // Resolve the thread id if needed, then stream messages. Marking read and
+        // loading group participants run beside the stream, never in front of it:
+        // they used to delay the first messages (and a notification's message).
         viewModelScope.launch {
             if (this@ChatViewModel.threadId <= 0L) {
                 this@ChatViewModel.threadId = repository.getOrCreateThreadId(address)
+                val cached = repository.cachedMessages(this@ChatViewModel.threadId)
+                if (cached != null && _uiState.value.messages.isEmpty()) {
+                    _uiState.update { it.copy(messages = cached) }
+                }
             }
-            markThreadRead()
-            loadParticipants()
+            if (visible && this@ChatViewModel.threadId > 0L) ActiveChat.threadId = this@ChatViewModel.threadId
+            launch { markThreadRead() }
+            launch { loadParticipants() }
             repository.observeMessages(this@ChatViewModel.threadId).collect { messages ->
                 // Dual-SIM: route replies AND reaction syncs over the SIM this
                 // conversation actually uses (the incoming SIM, else any known one).
@@ -346,7 +368,14 @@ class ChatViewModel(
     fun setVisible(on: Boolean) {
         visible = on
         if (on) {
-            if (threadId > 0L) ActiveChat.threadId = threadId
+            if (threadId > 0L) {
+                ActiveChat.threadId = threadId
+                // Coming back (e.g. a notification tap with this chat already
+                // open): re-read now rather than trusting a provider callback
+                // that may have been dropped while the app was in the background.
+                repository.refreshMessages(threadId)
+            }
+            refreshUnreadElsewhere()
             markThreadRead()
         } else {
             if (ActiveChat.threadId == threadId) ActiveChat.threadId = -1L
@@ -358,6 +387,7 @@ class ChatViewModel(
     /** Marks the whole thread read (and clears its notification); safe before the id is resolved. */
     fun markThreadRead() {
         viewModelScope.launch {
+            // (The provider only notifies observers when a row actually changed.)
             if (threadId > 0L) {
                 if (visible) ActiveChat.threadId = threadId
                 repository.markThreadRead(threadId)

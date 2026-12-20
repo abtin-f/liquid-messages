@@ -90,7 +90,7 @@
 
 ## ساخت از روی سورس
 
-پیش‌نیاز: JDK 17 و Android SDK 34.
+پیش‌نیاز: JDK 21 و Android SDK 36.
 
 </div>
 

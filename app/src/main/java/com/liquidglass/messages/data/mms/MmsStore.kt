@@ -168,8 +168,13 @@ class MmsStore(context: Context) {
 
     // =============================== Reading ===============================
 
-    /** All displayable MMS of a thread, oldest first, as [Message]s. */
-    fun readThread(threadId: Long): List<Message> {
+    /**
+     * Displayable MMS of a thread, oldest first, as [Message]s. With [limit],
+     * only the newest [limit] are read (the chat's quick first paint).
+     * Throws on provider errors when [throwOnError] is set, so a caller can keep
+     * what it already shows instead of treating a hiccup as "no messages".
+     */
+    fun readThread(threadId: Long, limit: Int? = null, throwOnError: Boolean = false): List<Message> {
         return try {
         val rows = ArrayList<Row>()
         resolver.query(
@@ -180,7 +185,7 @@ class MmsStore(context: Context) {
             ),
             "${Telephony.Mms.THREAD_ID} = ?",
             arrayOf(threadId.toString()),
-            "${Telephony.Mms.DATE} ASC",
+            if (limit != null) "${Telephony.Mms.DATE} DESC LIMIT $limit" else "${Telephony.Mms.DATE} ASC",
         )?.use { c ->
             while (c.moveToNext()) {
                 val type = c.getInt(4)
@@ -197,6 +202,7 @@ class MmsStore(context: Context) {
             }
         }
         if (rows.isEmpty()) return emptyList()
+        if (limit != null) rows.reverse()
         val parts = readParts(rows.map { it.id })
         rows.map { row ->
             val ps = parts[row.id].orEmpty()
@@ -227,21 +233,30 @@ class MmsStore(context: Context) {
             )
         }
     } catch (e: SecurityException) {
+        if (throwOnError) throw e
         emptyList()
     } catch (e: Exception) {
         Log.w(TAG, "Couldn't read MMS for thread $threadId", e)
+        if (throwOnError) throw e
         emptyList()
     }
     }
 
-    /** Newest MMS per thread (date millis, snippet text, outgoing, unread) for the list. */
-    fun threadSummaries(): Map<Long, Summary> = try {
+    /**
+     * Newest MMS per thread (date millis, snippet text, outgoing, unread) for the list.
+     *
+     * With [recentRows], only that many of the newest MMS are scanned (enough to
+     * find the latest MMS of every recently active thread) and unread counts come
+     * from a separate query that touches unread rows only — the inbox then no
+     * longer walks every MMS on the phone. `count` is only exact without it.
+     */
+    fun threadSummaries(recentRows: Int? = null): Map<Long, Summary> = try {
         val out = HashMap<Long, Summary>()
         val newestIds = HashMap<Long, Long>()
         resolver.query(
             Telephony.Mms.CONTENT_URI,
             arrayOf(Telephony.Mms._ID, Telephony.Mms.THREAD_ID, Telephony.Mms.DATE, Telephony.Mms.MESSAGE_BOX, Telephony.Mms.READ, Telephony.Mms.MESSAGE_TYPE),
-            null, null, "${Telephony.Mms.DATE} DESC",
+            null, null, if (recentRows != null) "${Telephony.Mms.DATE} DESC LIMIT $recentRows" else "${Telephony.Mms.DATE} DESC",
         )?.use { c ->
             while (c.moveToNext()) {
                 if (c.getInt(5) == MmsPdu.TYPE_NOTIFICATION_IND) continue
@@ -270,6 +285,22 @@ class MmsStore(context: Context) {
                 else -> "📎 Attachment"
             }
             out[thread] = out.getValue(thread).copy(snippet = snippet)
+        }
+        if (recentRows != null) {
+            // Exact unread counts, from unread inbox rows only.
+            val unread = HashMap<Long, Int>()
+            resolver.query(
+                Telephony.Mms.CONTENT_URI,
+                arrayOf(Telephony.Mms.THREAD_ID),
+                "${Telephony.Mms.MESSAGE_BOX} = ${Telephony.Mms.MESSAGE_BOX_INBOX} AND ${Telephony.Mms.READ} = 0 AND " +
+                    "${Telephony.Mms.MESSAGE_TYPE} != ${MmsPdu.TYPE_NOTIFICATION_IND}",
+                null, null,
+            )?.use { c -> while (c.moveToNext()) unread.merge(c.getLong(0), 1, Int::plus) }
+            out.replaceAll { thread, sum -> sum.copy(unread = unread[thread] ?: 0) }
+            unread.forEach { (thread, n) ->
+                // An unread MMS older than the scanned window still counts.
+                if (thread !in out) out[thread] = Summary(0L, "", false, n, n)
+            }
         }
         out
     } catch (e: Exception) {

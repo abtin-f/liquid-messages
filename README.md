@@ -83,7 +83,7 @@ Liquid Messages is a complete **default SMS/MMS app** for Android, designed to l
 
 ## Build from source
 
-Requirements: JDK 17, Android SDK 34.
+Requirements: JDK 21, Android SDK 36.
 
 ```bash
 git clone https://github.com/abtin-f/liquid-messages.git
@@ -102,7 +102,7 @@ Release builds are signed with a key read from `keystore.properties` (not includ
 | `data/mms` | `MmsPdu` (pure-Kotlin OMA-MMS codec), `MmsStore` (content://mms), `MmsTransport` (platform MMS service), `MmsCoordinator` |
 | `data/location` | Map-link parsing and OpenStreetMap snapshot rendering |
 | `data/schedule` | Send Later: AlarmManager + reboot rescheduling |
-| `ui/glass` | The Liquid Glass engine: backdrop recording, RenderEffect blur, AGSL lens shader |
+| `ui/glass` | The Liquid Glass material, built on [Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass) (backdrop blur, lens refraction, specular rim) |
 | `ui/*` | Jetpack Compose screens (MVVM, `StateFlow`), iOS components and icons |
 
 Kotlin · Jetpack Compose · Coroutines/Flow · Coil · no Google Play services.
@@ -110,6 +110,7 @@ Kotlin · Jetpack Compose · Coroutines/Flow · Coil · no Google Play services.
 ## Credits
 
 - [Inter](https://rsms.me/inter/) and [Vazirmatn](https://github.com/rastikerdar/vazirmatn) fonts (SIL Open Font License)
+- [AndroidLiquidGlass / backdrop](https://github.com/Kyant0/AndroidLiquidGlass) by Kyant (Apache License 2.0)
 - Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors
 
 ## Disclaimer

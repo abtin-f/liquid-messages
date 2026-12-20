@@ -129,7 +129,7 @@ class NotificationHelper(private val context: Context) {
             .setContentTitle(contact.displayName)
             .setContentText(shownBody)
             .setContentIntent(
-                NotificationActions.openThreadPendingIntent(context, address, notificationId)
+                NotificationActions.openThreadPendingIntent(context, address, notificationId, threadId)
             )
             .setAutoCancel(true)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)

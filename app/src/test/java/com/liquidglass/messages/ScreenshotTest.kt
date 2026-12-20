@@ -86,6 +86,29 @@ class ScreenshotTest {
     )
 
     @Test fun chatLight() = shot("chat_light", false) { chatContent() }
+
+    /** iOS 26 chat over a wallpaper: frosted received bubbles, glass islands. */
+    @Test fun chatWallpaperLight() = wallpaperShot("chat_wallpaper_light", false)
+    @Test fun chatWallpaperDark() = wallpaperShot("chat_wallpaper_dark", true)
+
+    private fun wallpaperShot(name: String, dark: Boolean) {
+        val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<MessagesApplication>()
+        app.container.appSettings.setWallpaper(com.liquidglass.messages.data.local.ChatWallpaper.AURORA)
+        try {
+            shot(name, dark) {
+                ChatContent(
+                    state = ChatUiState(messages = chat, contact = Contact("+15551234567", "Orkun")),
+                    inputText = "",
+                    onInputChange = {},
+                    onSend = {},
+                    onBack = {},
+                    unreadElsewhere = 3,
+                )
+            }
+        } finally {
+            app.container.appSettings.setWallpaper(com.liquidglass.messages.data.local.ChatWallpaper.NONE)
+        }
+    }
     @Test fun chatDark() = shot("chat_dark", true) { chatContent() }
     @Test fun listLight() = shot("list_light", false) { listContent() }
     @Test fun listDark() = shot("list_dark", true) { listContent() }

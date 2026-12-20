@@ -22,3 +22,15 @@ fun wallpaperBrush(wallpaper: ChatWallpaper, dark: Boolean): Brush? {
     }
     return Brush.verticalGradient(stops)
 }
+
+/** Wallpapers that are dark in both appearances. */
+fun isAlwaysDark(wallpaper: ChatWallpaper): Boolean =
+    wallpaper == ChatWallpaper.AURORA || wallpaper == ChatWallpaper.MIDNIGHT
+
+/** The dark palette, keeping the light theme's sent-bubble fill. */
+fun onDarkCanvas(light: LiquidColors): LiquidColors =
+    darkLiquidColors(tinted = light.glassTinted).copy(
+        sentBubbleTop = light.sentBubbleTop,
+        sentBubbleBottom = light.sentBubbleBottom,
+        sentText = light.sentText,
+    )
