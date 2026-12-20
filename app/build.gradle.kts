@@ -1,8 +1,10 @@
 import java.util.Properties
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
 }
 
 // Load the release signing config from keystore.properties (git-ignored) if present.
@@ -14,14 +16,14 @@ val hasReleaseKeystore = keystorePropsFile.exists()
 
 android {
     namespace = "com.liquidglass.messages"
-    compileSdk = 34
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.liquidglass.messages"
         minSdk = 24
         targetSdk = 34
-        versionCode = 182
-        versionName = "1.8.2"
+        versionCode = 190
+        versionName = "1.9.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
@@ -63,22 +65,10 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions {
-        jvmTarget = "17"
-        // Strong skipping: unchanged rows/bubbles skip recomposition and lambdas
-        // are remembered automatically, which removes most scroll/typing jank.
-        freeCompilerArgs += listOf(
-            "-P", "plugin:androidx.compose.compiler.plugins.kotlin:experimentalStrongSkipping=true",
-        )
-    }
 
     buildFeatures {
         compose = true
         buildConfig = true
-    }
-    composeOptions {
-        // Compose compiler 1.5.14 is the version matched to Kotlin 1.9.24.
-        kotlinCompilerExtensionVersion = "1.5.14"
     }
 
     lint {
@@ -110,9 +100,17 @@ android {
     }
 }
 
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
+        // Strong skipping (unchanged rows/bubbles skip recomposition, lambdas are
+        // remembered automatically) is on by default with the Kotlin 2 Compose compiler.
+    }
+}
+
 dependencies {
     // --- Compose BOM keeps all Compose artifacts on one compatible version set ---
-    val composeBom = platform("androidx.compose:compose-bom:2024.09.03")
+    val composeBom = platform("androidx.compose:compose-bom:2025.12.00")
     implementation(composeBom)
     androidTestImplementation(composeBom)
 
@@ -130,6 +128,10 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.compose.animation:animation")
+
+    // Liquid Glass: Kyant's backdrop library (refraction lens, blur, vibrancy,
+    // specular highlight) — https://github.com/Kyant0/AndroidLiquidGlass
+    implementation("io.github.kyant0:backdrop:1.0.2")
 
     // Navigation
     implementation("androidx.navigation:navigation-compose:2.7.7")

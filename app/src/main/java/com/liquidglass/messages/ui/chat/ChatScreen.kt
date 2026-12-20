@@ -93,6 +93,7 @@ import com.liquidglass.messages.ui.components.IosIcons
 import com.liquidglass.messages.ui.components.glassControl
 import com.liquidglass.messages.ui.glass.GlassStyle
 import com.liquidglass.messages.ui.glass.LocalBackdrop
+import com.liquidglass.messages.ui.glass.LocalBubbleBackdrop
 import com.liquidglass.messages.ui.glass.backdropSource
 import com.liquidglass.messages.ui.glass.rememberBackdrop
 import com.liquidglass.messages.ui.theme.IosType
@@ -134,6 +135,7 @@ fun ChatScreen(
     val attachments by viewModel.attachments.collectAsStateWithLifecycle()
     val replyTo by viewModel.replyTo.collectAsStateWithLifecycle()
     val characterCount by LocalContext.current.appContainer.appSettings.characterCount.collectAsStateWithLifecycle()
+    val unreadElsewhere by viewModel.unreadElsewhere.collectAsStateWithLifecycle()
 
     // A shared/SENDTO body pre-fills the composer once.
     LaunchedEffect(initialText) {
@@ -168,6 +170,7 @@ fun ChatScreen(
         onReplyTo = viewModel::setReplyTo,
         jumpToMessageId = jumpToMessageId,
         onJumpHandled = onJumpHandled,
+        unreadElsewhere = unreadElsewhere,
     )
 }
 
@@ -223,8 +226,10 @@ fun ChatContent(
     onReplyTo: (Message?) -> Unit = {},
     jumpToMessageId: Long? = null,
     onJumpHandled: () -> Unit = {},
+    /** Unread messages in other conversations, shown beside the back chevron. */
+    unreadElsewhere: Int = 0,
 ) {
-    val colors = LiquidTheme.colors
+    val themeColors = LiquidTheme.colors
     val context = LocalContext.current
     val density = LocalDensity.current
     val messages = state.messages
@@ -242,7 +247,15 @@ fun ChatContent(
     val autoPlayEffects = appSettings?.autoPlayEffects?.collectAsState()?.value ?: true
     val swipeToReply = appSettings?.swipeToReply?.collectAsState()?.value ?: true
     val showMessageTimes = appSettings?.showMessageTimes?.collectAsState()?.value ?: true
-    val wallpaperBrush = remember(wallpaper, colors.isDark) { com.liquidglass.messages.ui.theme.wallpaperBrush(wallpaper, colors.isDark) }
+    val wallpaperBrush = remember(wallpaper, themeColors.isDark) { com.liquidglass.messages.ui.theme.wallpaperBrush(wallpaper, themeColors.isDark) }
+    // Aurora and Midnight stay dark in light mode too: draw the conversation
+    // with the dark palette there so captions, received bubbles and the glass
+    // chrome keep their contrast.
+    val colors = remember(themeColors, wallpaper) {
+        if (!themeColors.isDark && com.liquidglass.messages.ui.theme.isAlwaysDark(wallpaper)) {
+            com.liquidglass.messages.ui.theme.onDarkCanvas(themeColors)
+        } else themeColors
+    }
 
     var menuTarget by remember { mutableStateOf<Message?>(null) }
     val effectTriggers = remember { mutableStateMapOf<Long, Int>() }
@@ -338,11 +351,15 @@ fun ChatContent(
     val composerHeight = with(density) { composerHeightPx.toDp() }
 
     val backdrop = rememberBackdrop()
+    // Received bubbles are frosted glass over the conversation's background
+    // only (never over other bubbles); a plain background keeps them solid.
+    val bubbleBackdrop = rememberBackdrop()
+    val hasArtBackground = wallpaperBrush != null || photoBackground != null
+    CompositionLocalProvider(com.liquidglass.messages.ui.theme.LocalLiquidColors provides colors) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.chatBackground)
-            .then(if (wallpaperBrush != null) Modifier.background(wallpaperBrush) else Modifier),
+            .background(colors.chatBackground),
     ) {
       // iOS blurs the whole conversation behind the tapback menu.
       val menuBlur by animateDpAsState(
@@ -356,21 +373,29 @@ fun ChatContent(
         BoxWithConstraints(
             Modifier
                 .fillMaxSize()
-                .backdropSource(backdrop)
-                .background(colors.chatBackground)
-                .then(if (wallpaperBrush != null) Modifier.background(wallpaperBrush) else Modifier),
+                .backdropSource(backdrop),
         ) {
-            if (photoBackground != null) {
-                coil.compose.AsyncImage(
-                    model = java.io.File(photoBackground),
-                    contentDescription = null,
-                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
+            // The canvas: edge-to-edge background (colour, wallpaper or photo).
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .then(if (hasArtBackground) Modifier.backdropSource(bubbleBackdrop) else Modifier)
+                    .background(colors.chatBackground)
+                    .then(if (wallpaperBrush != null) Modifier.background(wallpaperBrush) else Modifier),
+            ) {
+                if (photoBackground != null) {
+                    coil.compose.AsyncImage(
+                        model = java.io.File(photoBackground),
+                        contentDescription = null,
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             }
             // iOS caps bubbles at ~3/4 of the width, and never wider than ~420dp.
             val bubbleMaxFraction = minOf(0.78f, 420.dp / maxWidth)
 
+            CompositionLocalProvider(LocalBubbleBackdrop provides if (hasArtBackground) bubbleBackdrop else null) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 state = listState,
@@ -472,15 +497,18 @@ fun ChatContent(
                     }
                 }
             }
+            }
         }
 
-        // Soft fades where messages slide under the floating chrome.
+        // Soft fades where messages slide under the floating chrome, so text
+        // passing beneath the glass islands never collides with them.
         EdgeFade(top = true, height = statusTop + HeaderHeight + 12.dp, modifier = Modifier.align(Alignment.TopCenter))
         EdgeFade(top = false, height = composerHeight + 16.dp, modifier = Modifier.align(Alignment.BottomCenter))
 
         ChatHeader(
             name = state.title,
             photoUri = if (state.isGroup) null else state.contact.photoUri,
+            unreadCount = unreadElsewhere,
             onBack = onBack,
             onTitleClick = onTitleClick,
             onVideo = {
@@ -587,6 +615,7 @@ fun ChatContent(
             }
         }
     }
+    }
 
     if (showEffects) {
         EffectPicker(
@@ -640,6 +669,7 @@ private fun ChatHeader(
     onTitleClick: () -> Unit,
     onVideo: () -> Unit,
     modifier: Modifier = Modifier,
+    unreadCount: Int = 0,
 ) {
     val colors = LiquidTheme.colors
     Box(
@@ -649,12 +679,37 @@ private fun ChatHeader(
             .height(HeaderHeight)
             .padding(horizontal = 16.dp),
     ) {
-        GlassCircleButton(
-            icon = IosIcons.ChevronLeft,
-            contentDescription = "Back",
-            onClick = onBack,
-            modifier = Modifier.align(Alignment.TopStart).padding(top = 6.dp),
-        )
+        // Left island: back chevron, with the unread count beside it (iOS 26).
+        if (unreadCount > 0) {
+            GlassCapsule(
+                onClick = onBack,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(top = 6.dp)
+                    .height(44.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(start = 9.dp, end = 13.dp),
+                ) {
+                    Icon(IosIcons.ChevronLeft, contentDescription = "Back", tint = colors.primaryText, modifier = Modifier.size(22.dp))
+                    Text(
+                        text = if (unreadCount > 99) "99+" else unreadCount.toString(),
+                        style = IosType.body,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.primaryText,
+                        modifier = Modifier.padding(start = 2.dp),
+                    )
+                }
+            }
+        } else {
+            GlassCircleButton(
+                icon = IosIcons.ChevronLeft,
+                contentDescription = "Back",
+                onClick = onBack,
+                modifier = Modifier.align(Alignment.TopStart).padding(top = 6.dp),
+            )
+        }
 
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -672,6 +727,7 @@ private fun ChatHeader(
                 modifier = Modifier
                     .offset(y = (-8).dp)
                     .widthIn(max = 220.dp),
+                style = GlassStyle.Chrome,
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,

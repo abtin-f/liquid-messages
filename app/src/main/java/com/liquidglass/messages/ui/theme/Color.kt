@@ -22,8 +22,9 @@ val iosBlue = iosBlueDark
 
 // Messages bubble fills. The sent bubble carries a very soft top-to-bottom
 // gradient on iOS 17+; received bubbles are flat.
-private val blueBubbleLight = listOf(Color(0xFF2E9BFF), Color(0xFF0A7AFF))
-private val blueBubbleDark = listOf(Color(0xFF2E9BFF), Color(0xFF0A78F5))
+// iOS 26: the system blue itself (#007AFF light / #0A84FF dark), barely lifted at the top.
+private val blueBubbleLight = listOf(Color(0xFF168BFF), Color(0xFF007AFF))
+private val blueBubbleDark = listOf(Color(0xFF2391FF), Color(0xFF0A84FF))
 private val greenBubbleLight = listOf(Color(0xFF4CD964), Color(0xFF30BE50))
 private val greenBubbleDark = listOf(Color(0xFF3FD45D), Color(0xFF28AE45))
 

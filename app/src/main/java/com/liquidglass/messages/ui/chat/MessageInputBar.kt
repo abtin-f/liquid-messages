@@ -185,13 +185,16 @@ fun MessageInputBar(
                 icon = IosIcons.Plus,
                 contentDescription = "Apps",
                 onClick = { (onPlus ?: onRequestEffects)() },
-                size = 42.dp,
+                size = 40.dp,
                 iconSize = 20.dp,
                 tint = colors.secondaryText,
+                modifier = Modifier.padding(bottom = 1.dp),
             )
 
+            // A full capsule while it holds one line (radius = half its height).
             GlassCapsule(
                 cornerRadius = 21.dp,
+                style = com.liquidglass.messages.ui.glass.GlassStyle.Chrome,
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 42.dp),
@@ -324,7 +327,7 @@ fun MessageInputBar(
                             decorationBox = { inner ->
                                 if (text.isEmpty()) {
                                     Text(
-                                        text = "Text Message",
+                                        text = "iMessage",
                                         style = IosType.body,
                                         color = colors.tertiaryText,
                                     )

@@ -21,10 +21,14 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** Double-tapping a word in the composer selects it (Compose only did that on long-press). */
+/**
+ * Double-tapping a word in the composer selects it (Compose only did that on long-press).
+ * Runs on API 27: from API 28 Compose shows the platform text magnifier, which
+ * Robolectric cannot dismiss (null Surface).
+ */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w393dp-h852dp-xxhdpi")
+@Config(sdk = [27], qualifiers = "w393dp-h852dp-xxhdpi")
 class ComposerSelectionTest {
 
     @get:Rule

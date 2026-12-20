@@ -58,6 +58,7 @@ class MainActivity : ComponentActivity() {
     // Deep-link target derived from the launch (or new) intent.
     private var pendingRecipient by mutableStateOf<String?>(null)
     private var pendingBody by mutableStateOf<String?>(null)
+    private var pendingThreadId by mutableStateOf(-1L)
 
     // Bumped on every new deep link so tapping a notification from the same (or
     // another) person navigates again even while the app sits in the background.
@@ -120,6 +121,7 @@ class MainActivity : ComponentActivity() {
                         MessagesNavGraph(
                             startWithRecipient = pendingRecipient,
                             startWithBody = pendingBody,
+                            startWithThreadId = pendingThreadId,
                             deepLinkNonce = deepLinkNonce,
                         )
                     }
@@ -212,6 +214,7 @@ class MainActivity : ComponentActivity() {
         if (intent == null) {
             pendingRecipient = null
             pendingBody = null
+            pendingThreadId = -1L
             return
         }
 
@@ -226,7 +229,13 @@ class MainActivity : ComponentActivity() {
 
         pendingRecipient = recipient?.takeIf { it.isNotBlank() }
         pendingBody = body?.takeIf { it.isNotBlank() }
-        if (pendingRecipient != null) deepLinkNonce++
+        // Notification taps carry the thread, so the chat starts reading at once.
+        pendingThreadId = intent.getLongExtra(com.liquidglass.messages.notification.NotificationActions.EXTRA_THREAD_ID, -1L)
+        if (pendingRecipient != null) {
+            deepLinkNonce++
+            // Warm the thread's messages while the navigation animation runs.
+            if (pendingThreadId > 0L) appContainer.smsRepository.refreshMessages(pendingThreadId)
+        }
     }
 
     /**

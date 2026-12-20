@@ -22,6 +22,9 @@ class MessagesApplication : Application() {
         container.notificationHelper.createChannels()
         // Alarms can be lost (force-stop, some OEM task killers); re-arm Send Later.
         container.scheduledMessages.rescheduleAll()
+        // Parse the cached inbox off the main thread while the activity starts, so
+        // the list's first frame doesn't wait on disk.
+        Thread({ runCatching { container.smsRepository.cachedConversations() } }, "inbox-warmup").start()
     }
 }
 

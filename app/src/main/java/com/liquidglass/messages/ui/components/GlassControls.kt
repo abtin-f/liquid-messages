@@ -15,7 +15,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -27,18 +26,18 @@ import com.liquidglass.messages.ui.glass.GlassStyle
 import com.liquidglass.messages.ui.glass.liquidGlass
 
 /**
- * iOS 26 "Liquid Glass" control surface: a floating, near-opaque frosted fill
- * with a bright top rim and a soft drop shadow.
+ * iOS 26 "Liquid Glass" control surface (Kyant backdrop): blur + saturation,
+ * rim refraction, a specular edge and a soft ambient shadow — see [liquidGlass].
+ * [shadowColor] and [glass] are kept for existing call sites; the material
+ * picks its shadow and tint from the theme.
  */
+@Suppress("UNUSED_PARAMETER")
 fun Modifier.glassControl(
     shape: Shape,
     shadowColor: Color,
     glass: com.liquidglass.messages.ui.theme.LiquidColors,
     style: GlassStyle = GlassStyle(),
-): Modifier =
-    this
-        .shadow(elevation = if (style.menu) 16.dp else 8.dp, shape = shape, ambientColor = shadowColor, spotColor = shadowColor)
-        .liquidGlass(shape = shape, style = style)
+): Modifier = this.liquidGlass(shape = shape, style = style)
 
 /** Round glass button (back, video, "+", compose…), iOS 26 style. */
 @Composable
@@ -71,6 +70,7 @@ fun GlassCapsule(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     cornerRadius: Dp? = null,
+    style: GlassStyle = GlassStyle(),
     content: @Composable BoxScope.() -> Unit,
 ) {
     val colors = LiquidTheme.colors
@@ -79,7 +79,7 @@ fun GlassCapsule(
     Box(
         modifier = modifier
             .then(if (onClick != null) Modifier.pressableScale(interaction, pressedScale = 0.95f) else Modifier)
-            .glassControl(shape, colors.glassShadow, colors)
+            .glassControl(shape, colors.glassShadow, colors, style)
             .then(
                 if (onClick != null) {
                     Modifier.clickable(interactionSource = interaction, indication = null, onClick = onClick)
@@ -103,7 +103,9 @@ fun EdgeFade(
     modifier: Modifier = Modifier,
 ) {
     val bg = LiquidTheme.colors.chatBackground
-    val stops = listOf(bg, bg.copy(alpha = 0.85f), bg.copy(alpha = 0f))
+    // Very soft: enough to keep text off the glass islands, light enough that a
+    // wallpaper still runs edge to edge behind them.
+    val stops = listOf(bg.copy(alpha = 0.78f), bg.copy(alpha = 0.45f), bg.copy(alpha = 0f))
     Box(
         modifier = modifier
             .fillMaxWidth()
