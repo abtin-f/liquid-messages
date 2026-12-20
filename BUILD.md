@@ -19,7 +19,7 @@ gradlew :app:testDebugUnitTest --tests "*ScreenshotTest*"
 `dl.google.com` is tampered on this network. `settings.gradle.kts` lists the Tencent and Huawei Google-Maven mirrors first, so builds resolve without the local proxy.
 
 ## Build from source
-Toolchain: **JDK 17 + Android SDK 36 (compileSdk; targetSdk stays 34) + Gradle 8.13, AGP 8.13, Kotlin 2.2**. Font: Inter (SIL OFL, `licenses/Inter-OFL.txt`) stands in for SF Pro, which Apple doesn't license for Android (the wrapper is included).
+Toolchain: **JDK 21 (the backdrop library ships Java 21 bytecode, which the JVM tests load) + Android SDK 36 (compileSdk; targetSdk stays 34) + Gradle 8.13, AGP 8.13, Kotlin 2.2**. Font: Inter (SIL OFL, `licenses/Inter-OFL.txt`) stands in for SF Pro, which Apple doesn't license for Android (the wrapper is included).
 
 ```bash
 ./gradlew assembleDebug        # or gradlew.bat on Windows

@@ -83,7 +83,7 @@ Liquid Messages is a complete **default SMS/MMS app** for Android, designed to l
 
 ## Build from source
 
-Requirements: JDK 17, Android SDK 34.
+Requirements: JDK 21, Android SDK 36.
 
 ```bash
 git clone https://github.com/abtin-f/liquid-messages.git
